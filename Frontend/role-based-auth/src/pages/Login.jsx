@@ -1,111 +1,82 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-import Input from "../components/Input";
-
-const fields = [
-  {
-    name: "email",
-    label: "Email address",
-    type: "email",
-    placeholder: "Enter your email address",
-    required: true,
-    autoComplete: "email",
-  },
-  {
-    name: "password",
-    label: "Password",
-    type: "password",
-    placeholder: "Enter your password",
-    required: true,
-    minLength: 6,
-    autoComplete: "current-password",
-  },
-];
+import { useNavigate, Link } from "react-router-dom";
 
 export default function Login() {
-  const { login } = useAuth();
-
+  const [form, setForm] = useState({ email: "", password: "" });
+  const [error, setError] = useState("");
   const navigate = useNavigate();
 
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const handleChange = (e) => {
+    setForm({ ...form, [e.target.name]: e.target.value });
+  };
 
-  const handleLogin = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-
     setError("");
-    setLoading(true);
-
-    const formData = Object.fromEntries(
-      new FormData(e.currentTarget)
-    );
-
-    const email = formData.email.trim().toLowerCase();
-    const password = formData.password;
-
-    if (!email || !password) {
-      setError("Please enter your email and password.");
-      setLoading(false);
-      return;
-    }
-
-    const userData = {
-      email,
-      password,
-    };
 
     try {
-      const response = await fetch(
-        "http://localhost:5000/login/user",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(userData),
-        }
-      );
+      const res = await fetch("http://localhost:5000/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || data.msg || "Login failed."
-        );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || "Login failed");
+        return;
       }
 
-      if (!data.user || !data.JWT) {
-        throw new Error("Invalid server response.");
-      }
+      // Store token & user info
+      localStorage.setItem("token", data.token);
+      localStorage.setItem("user", JSON.stringify(data.user));
 
-      login(data.user, data.JWT);
-
-      navigate("/student", { replace: true });
-
-    } catch (error) {
-      console.error("Login Error:", error);
-
-      setError(
-        error.message || "An error occurred during login."
-      );
-    } finally {
-      setLoading(false);
+      // Redirect based on role
+      if (data.user.role === "admin") navigate("/admin");
+      else if (data.user.role === "subadmin") navigate("/subadmin");
+      else navigate("/student");
+    } catch {
+      setError("Cannot connect to server. Make sure the backend is running.");
     }
   };
 
   return (
-    <Input
-      error={error}
-      title="Sign in to TUPIQ"
-      subtitle="Welcome back! Please sign in to continue."
-      fields={fields}
-      loading={loading}
-      buttonText={loading ? "Signing in..." : "Continue"}
-      footerText="Don't have an account?"
-      linkText="Sign up"
-      linkTo="/register"
-      onSubmit={handleLogin}
-    />
+    <div className="auth-page">
+      <form onSubmit={handleSubmit} className="auth-card">
+        <h2>Login</h2>
+
+        {error && <p className="msg-error">{error}</p>}
+
+        <div className="input-box">
+          <input
+            type="email"
+            name="email"
+            placeholder="Email"
+            value={form.email}
+            onChange={handleChange}
+            required
+          />
+        </div>
+
+        <div className="input-box">
+          <input
+            type="password"
+            name="password"
+            placeholder="Password"
+            value={form.password}
+            onChange={handleChange}
+            required
+          />
+        </div>
+
+        <button type="submit" className="auth-btn">
+          Login
+        </button>
+
+        <p className="auth-footer">
+          Don&apos;t have an account? <Link to="/register">Register</Link>
+        </p>
+      </form>
+    </div>
   );
 }
