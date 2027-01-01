@@ -1,52 +1,181 @@
 import {
   createContext,
+  useCallback,
   useContext,
+  useEffect,
+  useMemo,
   useState,
 } from "react";
 
-const AuthContext = createContext();
+import { useNavigate } from "react-router-dom";
+
+const STORAGE_KEY = "learnhub_user";
+const TOKEN_KEY = "learnhub_token";
+
+const API_URL = "http://localhost:5000";
+
+const AuthContext = createContext(null);
+
+const getStoredUser = () => {
+  try {
+    const storedUser = localStorage.getItem(STORAGE_KEY);
+
+    return storedUser ? JSON.parse(storedUser) : null;
+  } catch {
+    localStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+};
 
 export function AuthProvider({ children }) {
+  const navigate = useNavigate();
 
-  const [user, setUser] = useState(() => {
-    return JSON.parse(
-      localStorage.getItem("role_user")
-    );
-  });
+  const [query, setQuery] = useState("");
 
-  const login = (data) => {
+  const [user, setUser] = useState(getStoredUser);
 
-    const loggedUser = {
-      name: data.email.split("@")[0],
-      email: data.email,
-      role: data.role,
-    };
+  const [token, setToken] = useState(
+    () => localStorage.getItem(TOKEN_KEY) || ""
+  );
+
+  const [loading, setLoading] = useState(true);
+
+  const login = useCallback((userData, authToken) => {
+    if (!userData || !authToken) {
+      throw new Error("User data and token are required.");
+    }
 
     localStorage.setItem(
-      "role_user",
-      JSON.stringify(loggedUser)
+      STORAGE_KEY,
+      JSON.stringify(userData)
     );
 
-    setUser(loggedUser);
+    localStorage.setItem(TOKEN_KEY, authToken);
 
-  };
+    setUser(userData);
+    setToken(authToken);
+  }, []);
 
-  const logout = () => {
-
-    localStorage.removeItem("role_user");
+  const logout = useCallback(() => {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(TOKEN_KEY);
 
     setUser(null);
+    setToken("");
+    setQuery("");
+    setLoading(false);
 
-  };
+    navigate("/login", { replace: true });
+  }, [navigate]);
+
+  const checkAuth = useCallback(async () => {
+    const storedToken = localStorage.getItem(TOKEN_KEY);
+
+    if (!storedToken) {
+      setUser(null);
+      setToken("");
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/auth/user`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${storedToken}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Authentication failed"
+        );
+      }
+
+      const userData = data.user || data;
+
+      setUser(userData);
+      setToken(storedToken);
+
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(userData)
+      );
+    } catch (error) {
+      console.error("Authentication Error:", error);
+
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+
+      setUser(null);
+      setToken("");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    checkAuth();
+  }, [checkAuth]);
+
+  const submitSearch = useCallback(() => {
+    const searchQuery = query.trim();
+
+    if (searchQuery) {
+      navigate(
+        `/courses?search=${encodeURIComponent(searchQuery)}`
+      );
+    } else {
+      navigate("/courses");
+    }
+  }, [query, navigate]);
+
+  const value = useMemo(
+    () => ({
+      query,
+      setQuery,
+      submitSearch,
+
+      user,
+      token,
+
+      login,
+      logout,
+      checkAuth,
+
+      loading,
+
+      isAuthenticated: Boolean(user && token && !loading),
+    }),
+    [
+      query,
+      user,
+      token,
+      login,
+      logout,
+      checkAuth,
+      loading,
+      submitSearch,
+    ]
+  );
 
   return (
-    <AuthContext.Provider
-      value={{ user, login, logout }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );
 }
 
-export const useAuth = () =>
-  useContext(AuthContext);
+export function useAuth() {
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error(
+      "useAuth must be used inside <AuthProvider>"
+    );
+  }
+
+  return context;
+}
